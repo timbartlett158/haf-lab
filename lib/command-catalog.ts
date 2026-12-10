@@ -1,0 +1,195 @@
+import { CommandReferenceEntry, KernelSymbol } from './types';
+
+export const COMMAND_CATALOG: CommandReferenceEntry[] = [
+  {
+    id: 'heimdall-print-pit',
+    tool: 'heimdall',
+    risk: 'SAFE',
+    protocolModes: ['heimdall'],
+    summary: 'Dump the device Partition Information Table (PIT) in Odin/Download mode without writing flash.',
+    command: 'heimdall print-pit --no-reboot',
+    flags: [
+      { flag: '--no-reboot', description: 'Keep the device in Download mode after reading the PIT.' },
+      { flag: '--usb-log-level debug', description: 'Emit verbose libusb bulk transfer traces to stderr.' },
+    ],
+    commonErrors: [
+      'ERROR: Failed to access device. libusb error: -3 (LIBUSB_ERROR_ACCESS)',
+      'ERROR: Claiming interface failed! (LIBUSB_ERROR_BUSY - cdc_acm driver bound)',
+      'ERROR: Failed to receive session begin response!',
+    ],
+  },
+  {
+    id: 'heimdall-flash-boot',
+    tool: 'heimdall',
+    risk: 'DESTRUCTIVE',
+    protocolModes: ['heimdall'],
+    summary: 'Flash raw kernel/ramdisk or recovery partition images directly to Samsung UFS/eMMC via PIT mapping.',
+    command: 'heimdall flash --BOOT boot.img --RECOVERY recovery.img --no-reboot',
+    flags: [
+      { flag: '--<PARTITION> <file>', description: 'Uppercase PIT partition name mapped to local .img payload.' },
+      { flag: '--repartition --pit device.pit', description: 'Rewrite GPT/PIT geometry prior to flashing.', caution: 'Only use a verified device-matched PIT; mismatched PITs brick bootloader access.' },
+    ],
+    commonErrors: [
+      'ERROR: Partition "BOOT" does not exist in the specified PIT.',
+      'ERROR: Failed to confirm end of file transfer sequence!',
+    ],
+  },
+  {
+    id: 'fastboot-flash-boot',
+    tool: 'fastboot',
+    risk: 'ELEVATED',
+    protocolModes: ['fastboot'],
+    summary: 'Stage and write a boot or init_boot image to the target A/B slot in Bootloader or Fastbootd.',
+    command: 'fastboot flash --slot=active boot boot.img',
+    flags: [
+      { flag: '--slot=active | a | b | all', description: 'Selects A/B slot suffix automatically via getvar:current-slot.' },
+      { flag: '--disable-verity --disable-verification', description: 'Used when flashing vbmeta.img to allow unsigned custom boot/system images.', caution: 'Requires unlocked bootloader and matching userdata wipe if dm-verity state changes.' },
+    ],
+    commonErrors: [
+      'FAILED (remote: Flashing is not allowed in Lock State)',
+      'FAILED (remote: Not enough space to resize partition)',
+      'FAILED (remote: Error verifying vbmeta image: HASH_MISMATCH)',
+    ],
+  },
+  {
+    id: 'fastboot-userspace-super',
+    tool: 'fastboot',
+    risk: 'DESTRUCTIVE',
+    protocolModes: ['fastboot'],
+    summary: 'Reboot into userspace fastbootd to resize dynamic logical partitions inside super.',
+    command: 'fastboot reboot fastboot && fastboot resize-logical-partition system_a 3221225472',
+    flags: [
+      { flag: 'reboot fastboot', description: 'Transitions from bootloader fastboot into userspace fastbootd.' },
+      { flag: 'resize-logical-partition <name> <bytes>', description: 'Adjusts dynamic LP metadata extent size inside super.' },
+    ],
+    commonErrors: [
+      'fastboot: error: Device does not support fastbootd',
+      'FAILED (remote: Invalid partition name system_a)',
+    ],
+  },
+  {
+    id: 'adb-sideload-ota',
+    tool: 'adb',
+    risk: 'ELEVATED',
+    protocolModes: ['adb'],
+    summary: 'Stream a signed or custom recovery ZIP OTA package over ADB sideload.',
+    command: 'adb sideload ota-package.zip',
+    flags: [
+      { flag: 'sideload <zip>', description: 'Pushes ZIP payload chunks to recovery over ADB bulk endpoint.' },
+      { flag: 'logcat -b all -d', description: 'Dumps kernel/system/crash ring buffers for post-boot triage.' },
+    ],
+    commonErrors: [
+      'adb: failed to read command: No error (device exited sideload early)',
+      'error: insufficient permissions for device: user in plugdev group?',
+    ],
+  },
+  {
+    id: 'mkbootimg-repack',
+    tool: 'mkbootimg',
+    risk: 'SAFE',
+    protocolModes: ['fastboot', 'heimdall'],
+    summary: 'Unpack and repack Android v0–v4 boot images with updated Image.gz and kernel cmdline.',
+    command: 'mkbootimg --kernel Image.gz --ramdisk ramdisk --header_version 2 --pagesize 4096 --cmdline "console=ttyMSM0,115200n8" -o boot-patched.img',
+    flags: [
+      { flag: '--header_version 0..4', description: 'Must match device bootloader boot_img_hdr expectations.' },
+      { flag: '--pagesize 4096', description: 'Flash page alignment (fixed at 4096 for GKI v3/v4).' },
+    ],
+    commonErrors: [
+      'FAILED (remote: boot image header version unsupported)',
+      'Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0)',
+    ],
+  },
+  {
+    id: 'udev-reload-rules',
+    tool: 'udev',
+    risk: 'SAFE',
+    protocolModes: ['adb', 'fastboot', 'heimdall'],
+    summary: 'Reload Linux udev rules and verify USB kernel driver unbinding for libusb/WebUSB access.',
+    command: 'sudo udevadm control --reload-rules && sudo udevadm trigger',
+    flags: [
+      { flag: '--reload-rules', description: 'Applies updated /etc/udev/rules.d/51-android.rules without reboot.' },
+      { flag: 'dmesg -T | tail -n 30', description: 'Inspects USB enumeration, descriptor errors, and cdc_acm binding.' },
+    ],
+    commonErrors: [
+      'LIBUSB_ERROR_ACCESS: Permission denied opening /dev/bus/usb/...',
+      'usb 1-2: device descriptor read/64, error -71 (EPROTO)',
+    ],
+  },
+];
+
+export const DEFAULT_KERNEL_SYMBOLS: KernelSymbol[] = [
+  {
+    symbol: 'CONFIG_ANDROID_BINDER_IPC',
+    category: 'Core',
+    currentValue: 'y',
+    targetValue: 'y',
+    description: 'Android Binder IPC driver required for userspace init and servicemanager.',
+  },
+  {
+    symbol: 'CONFIG_IKCONFIG_PROC',
+    category: 'Debugging',
+    currentValue: 'n',
+    targetValue: 'y',
+    description: 'Expose /proc/config.gz so running kernel defconfig can be audited via ADB.',
+    dependencies: ['CONFIG_IKCONFIG'],
+  },
+  {
+    symbol: 'CONFIG_OVERLAY_FS',
+    category: 'Filesystem',
+    currentValue: 'n',
+    targetValue: 'y',
+    description: 'OverlayFS support for Magisk/KernelSU module mounts and dynamic rw remounts.',
+  },
+  {
+    symbol: 'CONFIG_EROFS_FS',
+    category: 'Filesystem',
+    currentValue: 'y',
+    targetValue: 'y',
+    description: 'Enhanced Read-Only File System for modern Android system/vendor partitions.',
+  },
+  {
+    symbol: 'CONFIG_WIREGUARD',
+    category: 'Networking',
+    currentValue: 'n',
+    targetValue: 'm',
+    description: 'In-kernel WireGuard VPN tunnel interface module.',
+    dependencies: ['CONFIG_NET', 'CONFIG_INET'],
+  },
+  {
+    symbol: 'CONFIG_DM_VERITY',
+    category: 'Security',
+    currentValue: 'y',
+    targetValue: 'y',
+    description: 'Device-mapper block integrity verification for AVB 2.0 verified boot.',
+    dependencies: ['CONFIG_BLK_DEV_DM'],
+  },
+  {
+    symbol: 'CONFIG_SECURITY_SELINUX_DEVELOP',
+    category: 'Security',
+    currentValue: 'y',
+    targetValue: 'y',
+    description: 'Allow runtime SELinux permissive toggling on debug/userdebug builds.',
+  },
+  {
+    symbol: 'CONFIG_USB_CONFIGFS_F_FS',
+    category: 'USB/Gadget',
+    currentValue: 'y',
+    targetValue: 'y',
+    description: 'FunctionFS gadget support used by adbd and fastbootd userspace endpoints.',
+    dependencies: ['CONFIG_USB_GADGET'],
+  },
+  {
+    symbol: 'CONFIG_USB_SERIAL_QUALCOMM',
+    category: 'USB/Gadget',
+    currentValue: 'n',
+    targetValue: 'm',
+    description: 'Qualcomm USB serial / diagnostic bridge driver.',
+  },
+  {
+    symbol: 'CONFIG_KALLSYMS_ALL',
+    category: 'Debugging',
+    currentValue: 'n',
+    targetValue: 'y',
+    description: 'Include all kernel symbols in kallsyms for oops/panic stack decoding.',
+  },
+];

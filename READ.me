@@ -1,0 +1,43 @@
+# HAF-Lab — Heimdall, ADB & Fastboot Engineering Workstation
+
+HAF-Lab is a Next.js engineering companion for **Heimdall**, **ADB**, and **Fastboot** workflows, providing automated ROM flashing, PIT/GPT partition analysis, `boot.img` & kernel `defconfig` patching, live log triage, and Gemini-powered diagnostics.
+
+## Features
+
+### 1. Device Transport & Connection Management
+- **WebUSB Direct**: Browser-native USB bulk transport (`lib/webusb.ts`) for Fastboot (`0xFF/0x42/0x03`), ADB (`0xFF/0x42/0x01`), and Samsung Odin/Download (`0x04E8`) interfaces, including `getvar` probing (`product`, `current-slot`, `unlocked`, `max-download-size`) and chunked buffer flashing.
+- **Local Linux Bridge Daemon**: Zero-dependency Node.js companion script (`linux-bridge-daemon.mjs` on `127.0.0.1:27183`) for spawning local `heimdall`, `adb`, `fastboot`, `sgdisk`, and `dmesg` binaries directly from the browser.
+- **Linux `udev` Rules Generator**: Built-in `/etc/udev/rules.d/51-android.rules` viewer, copy tool, and `.rules` downloader covering Google, Samsung, OnePlus/Oppo, Xiaomi, Sony, Motorola, and Qualcomm EDL vendor IDs.
+- **Hardware Bench Profiles**: Preconfigured target profiles (`Google Pixel 6 (oriole)` in Fastboot mode and `Samsung Galaxy S22 Ultra (b0q)` in Heimdall mode) for dry-run verification without attached hardware.
+
+### 2. Flasher Workspace
+- **Payload Staging & Inspection**: Drag/select local `.img`, `.tar`, `.md5`, `.zip`, or `.bin` files for live SHA-256 hashing and magic-byte format detection (`ANDROID!` boot, Android sparse `0xED26FF3A`, Odin/tar `ustar`, OTA zip `PK`, and ext4 `0xEF53`).
+- **6-Stage Pre-Flight Gatekeeper**: Automated checks for Bootloader/OEM unlock state, SHA-256 digest match, partition geometry & size bounds, transport/protocol alignment, battery & USB link margin, and AVB 2.0 / `dm-verity` policy.
+- **Staged Flash Queue**: Inline editing of target partition, flashing tool (`fastboot`, `heimdall`, `adb`), A/B slot target (`none`, `active`, `a`, `b`, `all`), and expected SHA-256 checksum, plus queue status reset and clear controls.
+- **Policy Flags & Script Export**: Configurable `--disable-verity`, `--disable-verification`, `--no-reboot`, and userdata wipe (`-w`), with live bash verification & flash script preview and `.sh` export.
+
+### 3. PIT & GPT Partition Geometry Analyzer
+- **Binary PIT & GPT Support**: Parse and export Samsung binary `.pit` files (`0x12349876`) and import `sgdisk -p` GPT text dumps.
+- **Visual Block Allocation Map**: Proportional partition map with click-to-inspect metadata (start/end LBA, hex byte offset, exact byte size, filesystem, and flags).
+- **Geometry Validation & Planner**: Automated LBA overlap detection, 4K alignment verification, and a 1 MiB-aligned custom partition creator with `sgdisk` shell script export.
+
+### 4. Kernel Lab
+- **Boot Image Binary Inspector**: Parses real Android `boot.img` / `init_boot.img` (`ANDROID!` v0–v4) headers for version, page size, kernel/ramdisk/DTB sizes, OS version, security patch level, board name, and kernel load address.
+- **Kernel `cmdline` Patch Editor**: Live editing of boot command-line arguments with one-click revert to the original header value.
+- **Kconfig / `defconfig` Editor & Repack Pipeline**: Filterable subsystem symbol editor (`Core`, `Filesystem`, `Networking`, `Debugging`, `Security`, `USB/Gadget`), custom `CONFIG_*` symbol addition, unified `.patch` diff generator/exporter, and `arm64`/`arm` Clang/LLVM or GCC recompile & `mkbootimg` repack script generator.
+
+### 5. Log Viewer
+- **Multi-Source Stream**: Unified log viewer for `adb`, `fastboot`, `heimdall`, `dmesg`, and `bridge` events with source, severity (`ERR`, `WARN`, `USB`, `INFO`), and bookmark filters.
+- **Search & Live Pull**: Plain-text and regex filtering, live `dmesg` / `adb logcat` pulling via the Linux Bridge, raw terminal `stderr`/`dmesg` paste ingestion, `.txt` export, and one-click per-line AI diagnosis.
+
+### 6. Command Reference Catalog
+- **Curated CLI Reference**: Searchable cards for `heimdall`, `fastboot`, `adb`, `mkbootimg`, and `udev` tagged by risk (`SAFE`, `ELEVATED`, `DESTRUCTIVE`) with flag cautions, copy/run actions, and clickable failure signatures that trigger immediate AI diagnosis.
+
+### 7. Real-Time Intelligence Rail (Gemini)
+- **Diagnostics (`POST /api/diagnose`)**: Structured fault analysis returning severity, subsystem, root cause, numbered remediation steps, safety warnings, and runnable CLI commands.
+- **Command Advisor (`POST /api/advisor`)**: Context-aware engineering chat with quick-context presets, active device/boot-header context injection, and risk-tagged command suggestions.
+
+## Tech Stack
+- **Framework**: Next.js 15 (App Router), React 19, TypeScript
+- **Styling & Motion**: Tailwind CSS v4, `lucide-react`, `motion`
+- **AI SDK**: `@google/genai` (configured via `GEMINI_API_KEY` in `.env.local`)
